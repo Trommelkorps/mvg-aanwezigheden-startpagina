@@ -53,3 +53,22 @@ $('retryService').onclick=()=>location.reload();
 const serviceTimer=setTimeout(()=>{if(!sdk&&supported){servicePhase='verbroken';render();}},15000);
 const sdkScript=document.getElementById('onesignalSdk');if(sdkScript)sdkScript.addEventListener('error',()=>{servicePhase='download-mislukt';render();});
 window.OneSignalDeferred=window.OneSignalDeferred||[];OneSignalDeferred.push(async function(OneSignal){try{supported=(!appleMobile||homeScreen)&&OneSignal.Notifications.isPushSupported();if(!supported){servicePhase='niet-ondersteund';clearTimeout(serviceTimer);render();return;}servicePhase='verbinden';render();await OneSignal.init({appId:APP_ID,serviceWorkerPath:'/mvg-aanwezigheden-startpagina/meldingen/OneSignalSDKWorker.js',serviceWorkerParam:{scope:'/mvg-aanwezigheden-startpagina/meldingen/'},notifyButton:{enable:false},welcomeNotification:{disable:true},promptOptions:{slidedown:{prompts:[{type:'push',autoPrompt:false}]}}});clearTimeout(serviceTimer);servicePhase='klaar';sdk=OneSignal;const changed=()=>{render();if(!linkError)registerDevice();};sdk.User.PushSubscription.addEventListener('change',changed);sdk.Notifications.addEventListener('permissionChange',changed);changed();}catch(e){servicePhase='opstart-mislukt';clearTimeout(serviceTimer);render();}});render();
+
+
+// Alleen de gekoppelde Google-app mag haar sessie in deze eigen oorsprong bewaren.
+const STK_HOST_LOGIN_KEY='stk-remembered-management-session-v1';
+function stkHostSessionValid(value){
+ if(typeof value!=='string'||value.length>12000||!/^[-_A-Za-z0-9=]+\.[-_A-Za-z0-9=]+$/.test(value))return false;
+ try{const part=value.split('.')[0].replace(/-/g,'+').replace(/_/g,'/'),data=JSON.parse(atob(part));return data.rolesVersion===1&&Number.isFinite(data.exp)&&data.exp>Date.now()&&data.exp<=Date.now()+31*86400000;}catch{return false;}
+}
+window.addEventListener('message',event=>{
+ const data=event.data;
+ if(!googleOrigin(event.origin)||event.source!==profileSource||!data||data.type!=='stk-login-storage'||data.nonce!==profileNonce||typeof data.id!=='string')return;
+ let ok=false,value='';
+ try{
+  if(data.action==='read'){value=localStorage.getItem(STK_HOST_LOGIN_KEY)||'';if(!stkHostSessionValid(value)){localStorage.removeItem(STK_HOST_LOGIN_KEY);value='';}ok=true;}
+  else if(data.action==='clear'){localStorage.removeItem(STK_HOST_LOGIN_KEY);ok=true;}
+  else if(data.action==='write'&&stkHostSessionValid(data.value)){localStorage.setItem(STK_HOST_LOGIN_KEY,data.value);ok=localStorage.getItem(STK_HOST_LOGIN_KEY)===data.value;}
+ }catch{value='';}
+ event.source.postMessage({type:'stk-login-storage-result',nonce:profileNonce,id:data.id,ok,value},event.origin);
+});
